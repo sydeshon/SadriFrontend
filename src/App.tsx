@@ -1,5 +1,5 @@
-import { useState, useCallback, useEffect } from 'react';
-import { Menu, CalendarHeart } from 'lucide-react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { Menu, CalendarHeart, Loader2 } from 'lucide-react';
 import { LoginPage } from '@/pages/LoginPage';
 import { Sidebar } from '@/components/Sidebar';
 import { CalendarPage } from '@/pages/CalendarPage';
@@ -8,16 +8,16 @@ import { AdminDashboard } from '@/pages/AdminDashboard';
 import { LocationManagement } from '@/pages/LocationManagement';
 import { RequestManagement } from '@/pages/RequestManagement';
 import { UserManagement } from '@/pages/UserManagement';
-import { AdminSettings } from '@/pages/AdminSettings';
 import { ToastContainer } from '@/components/Toast';
-import type { PageKey, User, Location, Reservation, Toast as ToastType } from '@/types';
-import { api } from '@/api';
+import type { Location, NewUser, PageKey, Reservation, Toast as ToastType, User } from '@/types';
+import { api, ApiError, apiErrorCode } from '@/api';
+
+const TOAST_DURATION = 3500;
 
 export default function App() {
   const [isLoggedIn, setIsLoggedIn] = useState(false);
-  const [currentPage, setCurrentPage] = useState<PageKey>('admin-dashboard');
+  const [currentPage, setCurrentPage] = useState<PageKey>('dashboard');
   const [currentUser, setCurrentUser] = useState<User | null>(null);
-
   const [isCheckingAuth, setIsCheckingAuth] = useState(true);
 
   const [users, setUsers] = useState<User[]>([]);
@@ -27,55 +27,55 @@ export default function App() {
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
 
-  const addToast = useCallback((message: string, type: 'success' | 'error' | 'info') => {
-    const id = `t-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
-    setToasts((prev) => [...prev, { id, message, type }]);
-  }, []);
+  const toastTimers = useRef<number[]>([]);
 
   const dismissToast = useCallback((id: string) => {
     setToasts((prev) => prev.filter((t) => t.id !== id));
   }, []);
 
+  const addToast = useCallback(
+    (message: string, type: 'success' | 'error' | 'info') => {
+      const id = `t-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+      setToasts((prev) => [...prev, { id, message, type }]);
+      // هر پیام زمان حذف مستقل خودش را دارد
+      const timer = window.setTimeout(() => dismissToast(id), TOAST_DURATION);
+      toastTimers.current.push(timer);
+    },
+    [dismissToast],
+  );
 
   useEffect(() => {
-    const checkLogin = async () => {
-        try {
-            const response = await fetch('/api/isloggined.php', {
-                credentials: 'include'
-            });
+    const timers = toastTimers.current;
+    return () => timers.forEach((t) => window.clearTimeout(t));
+  }, []);
 
-            const data = await response.json();
+  const pageForRole = (role: User['role']): PageKey =>
+    role === 'admin' ? 'admin-dashboard' : 'dashboard';
 
-            if (data.isloggined && data.user) {
-                setCurrentUser(data.user);
-                setIsLoggedIn(true);
+  useEffect(() => {
+    let cancelled = false;
 
-                setCurrentPage(
-                    data.user.role === 'admin'
-                        ? 'admin-dashboard'
-                        : 'dashboard'
-                );
-            }
-        } catch (error) {
-            console.error('Auth check failed:', error);
-        } finally {
-            setIsCheckingAuth(false);
+    api
+      .checkSession()
+      .then((data) => {
+        if (cancelled) return;
+        if (data.isloggined && data.user) {
+          setCurrentUser(data.user);
+          setIsLoggedIn(true);
+          setCurrentPage(pageForRole(data.user.role));
         }
+      })
+      .catch(() => {
+        if (!cancelled) setIsLoggedIn(false);
+      })
+      .finally(() => {
+        if (!cancelled) setIsCheckingAuth(false);
+      });
+
+    return () => {
+      cancelled = true;
     };
-
-    checkLogin();
-}, []);
-
-
-
-
-  useEffect(() => {
-    if (toasts.length === 0) return;
-    const timer = setTimeout(() => {
-      setToasts((prev) => prev.slice(1));
-    }, 3000);
-    return () => clearTimeout(timer);
-  }, [toasts]);
+  }, []);
 
   useEffect(() => {
     if (!mobileSidebarOpen) return;
@@ -86,52 +86,25 @@ export default function App() {
     return () => document.removeEventListener('keydown', handleEscape);
   }, [mobileSidebarOpen]);
 
-  const handleLogin = async (
-    username: string,
-    password: string
-): Promise<boolean> => {
+  const handleLogin = async (username: string, password: string): Promise<boolean> => {
     try {
-        const response = await fetch('/api/login.php', {
-            method: 'POST',
-            credentials: 'include',
-            headers: {
-                'Content-Type': 'application/x-www-form-urlencoded'
-            },
-            body: new URLSearchParams({
-                username,
-                password
-            })
-        });
-
-        const data = await response.json();
-
-        if (!data.isloggined || !data.user) {
-            return false;
-        }
-
-        setCurrentUser(data.user);
-        setIsLoggedIn(true);
-
-        setCurrentPage(
-            data.user.role === 'admin'
-                ? 'admin-dashboard'
-                : 'dashboard'
-        );
-
-        return true;
-
-    } catch (error) {
-        console.error('Login failed:', error);
+      const data = await api.login(username, password);
+      if (!data.isloggined || !data.user) {
         return false;
+      }
+      setCurrentUser(data.user);
+      setIsLoggedIn(true);
+      setCurrentPage(pageForRole(data.user.role));
+      return true;
+    } catch (error) {
+      if (error instanceof ApiError) {
+        addToast('خطا در ارتباط با سرور', 'error');
+      }
+      return false;
     }
-};
+  };
 
-  const handleLogout = async () => {
-    try {
-      await api.logout();
-    } catch {
-      // even if the call fails we log out locally
-    }
+  const clearSession = () => {
     setIsLoggedIn(false);
     setCurrentUser(null);
     setUsers([]);
@@ -139,32 +112,41 @@ export default function App() {
     setReservations([]);
   };
 
-  // بارگذاری داده‌های اصلی از بک‌اند بعد از ورود
+  const handleLogout = async () => {
+    try {
+      await api.logout();
+    } finally {
+      // حتی اگر تماس با سرور شکست بخورد، از نمایه خارج می‌شویم
+      clearSession();
+    }
+  };
+
+  /** بارگذاری داده‌ها؛ لیست کاربران فقط برای مدیر درخواست می‌شود. */
   const loadData = useCallback(async () => {
     try {
+      const isAdmin = currentUser?.role === 'admin';
       const [usersData, locationsData, requestsData] = await Promise.all([
-        api.getUsers(),
+        isAdmin ? api.getUsers() : Promise.resolve<User[]>([]),
         api.getLocations(),
         api.getRequests(),
       ]);
       setUsers(usersData);
       setLocations(locationsData);
       setReservations(requestsData);
-    } catch (error) {
-      console.error('Failed to load data:', error);
+    } catch {
       addToast('خطا در دریافت اطلاعات از سرور', 'error');
     }
-  }, [addToast]);
+  }, [addToast, currentUser?.role]);
 
   useEffect(() => {
-    if (isLoggedIn) {
+    if (isLoggedIn && currentUser) {
       loadData();
     }
-  }, [isLoggedIn, loadData]);
+  }, [isLoggedIn, currentUser, loadData]);
 
-  const handleNavigate = (page: PageKey) => {
-    setCurrentPage(page);
-  };
+  const refreshRequests = useCallback(async () => {
+    setReservations(await api.getRequests());
+  }, []);
 
   const handleCreateReservation = async (data: {
     userId: string;
@@ -173,104 +155,136 @@ export default function App() {
     note: string;
     locationId: string;
     weekOffset: number;
-  }) => {
+  }): Promise<boolean> => {
     try {
       await api.createRequest(data);
-      setReservations(await api.getRequests());
-    } catch (error: any) {
-      if (error?.data?.error === 'slot_taken') {
+      await refreshRequests();
+      addToast('درخواست رزرو با موفقیت ثبت شد', 'success');
+      return true;
+    } catch (error) {
+      if (apiErrorCode(error) === 'slot_taken') {
         addToast('این بازه قبلاً رزرو شده است', 'error');
       } else {
         addToast('خطا در ثبت درخواست رزرو', 'error');
       }
+      return false;
     }
   };
 
-  const handleApproveReservation = async (id: string) => {
+  const handleApproveReservation = async (id: string): Promise<boolean> => {
     try {
       await api.setRequestStatus(id, 'accepted');
-      setReservations(await api.getRequests());
-    } catch {
-      addToast('خطا در تأیید رزرو', 'error');
+      await refreshRequests();
+      addToast('درخواست رزرو تأیید شد', 'success');
+      return true;
+    } catch (error) {
+      addToast(
+        apiErrorCode(error) === 'slot_taken'
+          ? 'این بازه توسط رزرو تأییدشده‌ی دیگری گرفته شده است'
+          : 'خطا در تأیید رزرو',
+        'error',
+      );
+      return false;
     }
   };
 
-  const handleRejectReservation = async (id: string) => {
+  const handleRejectReservation = async (id: string): Promise<boolean> => {
     try {
       await api.setRequestStatus(id, 'rejected');
-      setReservations(await api.getRequests());
+      await refreshRequests();
+      addToast('درخواست رزرو رد شد', 'info');
+      return true;
     } catch {
       addToast('خطا در رد رزرو', 'error');
+      return false;
     }
   };
 
-  const handleUpdateLocation = async (location: Location) => {
+  const handleUpdateLocation = async (location: Location): Promise<boolean> => {
     try {
       await api.updateLocation(location);
       setLocations(await api.getLocations());
+      addToast('اطلاعات فضا به‌روزرسانی شد', 'success');
+      return true;
     } catch {
       addToast('خطا در به‌روزرسانی فضا', 'error');
+      return false;
     }
   };
 
-  const handleAddUser = async (user: Omit<User, 'id' | 'createdAt' | 'reservationCount'>) => {
+  const handleAddUser = async (user: NewUser): Promise<boolean> => {
     try {
       await api.addUser(user);
       setUsers(await api.getUsers());
-    } catch (error: any) {
-      if (error?.data?.error === 'duplicate_username') {
+      addToast('کاربر جدید با موفقیت اضافه شد', 'success');
+      return true;
+    } catch (error) {
+      if (apiErrorCode(error) === 'duplicate_username') {
         addToast('این نام کاربری قبلاً ثبت شده است', 'error');
+      } else if (apiErrorCode(error) === 'invalid_input') {
+        addToast('نام، نام کاربری و رمز عبور (حداقل ۴ کاراکتر) الزامی است', 'error');
       } else {
         addToast('خطا در افزودن کاربر', 'error');
       }
+      return false;
     }
   };
 
-  const handleUpdateUser = async (user: User) => {
+  const handleUpdateUser = async (user: User, password: string): Promise<boolean> => {
     try {
-      await api.updateUser(user);
+      await api.updateUser(user, password);
       const updated = await api.getUsers();
       setUsers(updated);
-      if (currentUser?.id === user.id) {
-        setCurrentUser(updated.find((u) => u.id === user.id) ?? user);
+      const me = updated.find((u) => u.id === user.id);
+      if (me && currentUser?.id === user.id) {
+        setCurrentUser(me);
       }
-    } catch (error: any) {
-      if (error?.data?.error === 'duplicate_username') {
+      addToast('اطلاعات کاربر به‌روزرسانی شد', 'success');
+      return true;
+    } catch (error) {
+      if (apiErrorCode(error) === 'duplicate_username') {
         addToast('این نام کاربری قبلاً ثبت شده است', 'error');
+      } else if (apiErrorCode(error) === 'cannot_modify_own_role') {
+        addToast('نمی‌توانید نقش یا وضعیت حساب خودتان را تغییر دهید', 'error');
       } else {
         addToast('خطا در به‌روزرسانی کاربر', 'error');
       }
+      return false;
     }
   };
 
-  const handleDeleteUser = async (id: string) => {
+  const handleDeleteUser = async (id: string): Promise<boolean> => {
     try {
       await api.deleteUser(id);
       setUsers(await api.getUsers());
-    } catch (error: any) {
-      if (error?.data?.error === 'cannot_delete_self') {
+      addToast('کاربر حذف شد', 'info');
+      return true;
+    } catch (error) {
+      if (apiErrorCode(error) === 'cannot_delete_self') {
         addToast('نمی‌توانید کاربر خودتان را حذف کنید', 'error');
       } else {
         addToast('خطا در حذف کاربر', 'error');
       }
+      return false;
     }
   };
 
   if (isCheckingAuth) {
-    return null;
-}
-
-if (!isLoggedIn || !currentUser) {
     return (
-        <>
-            <LoginPage onLogin={handleLogin} />
-            <ToastContainer
-                toasts={toasts}
-                onDismiss={dismissToast}
-            />
-        </>
+      <div className="flex min-h-screen items-center justify-center bg-slate-50" dir="rtl">
+        <Loader2 className="w-6 h-6 animate-spin text-primary-500" />
+      </div>
     );
-}
+  }
+
+  if (!isLoggedIn || !currentUser) {
+    return (
+      <>
+        <LoginPage onLogin={handleLogin} />
+        <ToastContainer toasts={toasts} onDismiss={dismissToast} />
+      </>
+    );
+  }
 
   const pendingCount = reservations.filter((r) => r.status === 'pending').length;
 
@@ -299,41 +313,31 @@ if (!isLoggedIn || !currentUser) {
         return (
           <AdminDashboard
             reservations={reservations}
-            users={users}
-            locations={locations}
             onNavigate={(page) => setCurrentPage(page)}
           />
         );
       case 'locations':
         return (
-          <LocationManagement
-            locations={locations}
-            onUpdate={handleUpdateLocation}
-            onToast={addToast}
-          />
+          <LocationManagement locations={locations} onUpdate={handleUpdateLocation} />
         );
       case 'requests':
         return (
           <RequestManagement
             reservations={reservations}
-            users={users}
             onApprove={handleApproveReservation}
             onReject={handleRejectReservation}
-            onToast={addToast}
           />
         );
       case 'users':
         return (
           <UserManagement
             users={users}
+            currentUserId={currentUser.id}
             onAdd={handleAddUser}
             onUpdate={handleUpdateUser}
             onDelete={handleDeleteUser}
-            onToast={addToast}
           />
         );
-      case 'settings':
-        return <AdminSettings onToast={addToast} />;
       default:
         return null;
     }
@@ -343,7 +347,7 @@ if (!isLoggedIn || !currentUser) {
     <div className="flex min-h-screen bg-slate-50" dir="rtl">
       <Sidebar
         currentPage={currentPage}
-        onNavigate={handleNavigate}
+        onNavigate={setCurrentPage}
         currentUser={currentUser}
         onLogout={handleLogout}
         pendingCount={pendingCount}
@@ -369,9 +373,7 @@ if (!isLoggedIn || !currentUser) {
             <span className="text-sm font-bold text-slate-800">سامانه رزرواسیون</span>
           </div>
         </header>
-        <main className="flex-1 overflow-x-hidden">
-          {renderPage()}
-        </main>
+        <main className="flex-1 overflow-x-hidden">{renderPage()}</main>
       </div>
       <ToastContainer toasts={toasts} onDismiss={dismissToast} />
     </div>

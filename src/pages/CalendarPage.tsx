@@ -10,18 +10,20 @@ interface CalendarPageProps {
   reservations: Reservation[];
   users: User[];
   currentUser: User;
-  onCreateReservation: (data: { userId: string; day: number; timeSlot: string; note: string; locationId: string; weekOffset: number }) => void;
+  onCreateReservation: (data: { userId: string; day: number; timeSlot: string; note: string; locationId: string; weekOffset: number }) => Promise<boolean>;
   onToast: (message: string, type: 'success' | 'error' | 'info') => void;
 }
 
 export function CalendarPage({ locations, reservations, users, currentUser, onCreateReservation, onToast }: CalendarPageProps) {
   const [weekOffset, setWeekOffset] = useState(0);
-  const [selectedLocationId, setSelectedLocationId] = useState(locations[0]?.id ?? '');
+  // هیچ id ای از پیش نگه نداشته می‌شود: فضاها بعد از mount بارگذاری می‌شوند
+  const [selectedLocationId, setSelectedLocationId] = useState<string | null>(null);
   const [modalOpen, setModalOpen] = useState(false);
   const [preselectedDay, setPreselectedDay] = useState<number | null>(null);
   const [preselectedTimeSlot, setPreselectedTimeSlot] = useState<string | null>(null);
 
-  const selectedLocation = locations.find((l) => l.id === selectedLocationId) ?? null;
+  const selectedLocation = locations.find((l) => l.id === selectedLocationId) ?? locations[0] ?? null;
+  const activeLocationId = selectedLocation?.id ?? '';
 
   const weekLabel = weekOffset === 0
     ? 'این هفته'
@@ -30,8 +32,8 @@ export function CalendarPage({ locations, reservations, users, currentUser, onCr
       : `${Math.abs(weekOffset)} هفته قبل`;
 
   const visibleReservations = useMemo(
-    () => reservations.filter((r) => r.locationId === selectedLocationId && r.weekOffset === weekOffset),
-    [reservations, selectedLocationId, weekOffset],
+    () => reservations.filter((r) => r.locationId === activeLocationId && r.weekOffset === weekOffset),
+    [reservations, activeLocationId, weekOffset],
   );
 
   const getSlotReservation = (day: number, timeSlot: string) =>
@@ -41,8 +43,7 @@ export function CalendarPage({ locations, reservations, users, currentUser, onCr
   const confirmedCount = visibleReservations.filter((r) => r.status === 'confirmed').length;
 
   const openModalForSlot = (day: number, timeSlot: string) => {
-    const existing = getSlotReservation(day, timeSlot);
-    if (existing && existing.status !== 'available') {
+    if (getSlotReservation(day, timeSlot)) {
       onToast('این بازه قبلاً رزرو شده است', 'info');
       return;
     }
@@ -57,14 +58,17 @@ export function CalendarPage({ locations, reservations, users, currentUser, onCr
     setModalOpen(true);
   };
 
-  const handleSubmit = (data: { userId: string; day: number; timeSlot: string; note: string }) => {
-    onCreateReservation({
+  const handleSubmit = async (data: { userId: string; day: number; timeSlot: string; note: string }) => {
+    if (!selectedLocation) return false;
+    const saved = await onCreateReservation({
       ...data,
-      locationId: selectedLocationId,
+      locationId: selectedLocation.id,
       weekOffset,
     });
-    setModalOpen(false);
-    onToast('درخواست رزرو با موفقیت ثبت شد', 'success');
+    if (saved) {
+      setModalOpen(false);
+    }
+    return saved;
   };
 
   return (
@@ -77,7 +81,8 @@ export function CalendarPage({ locations, reservations, users, currentUser, onCr
         </div>
         <button
           onClick={openModalGeneral}
-          className="inline-flex items-center gap-2 bg-primary-600 hover:bg-primary-700 text-white font-medium text-sm px-4 py-2.5 rounded-xl transition-colors shadow-sm"
+          disabled={!selectedLocation}
+          className="inline-flex items-center gap-2 bg-primary-600 disabled:bg-slate-300 hover:bg-primary-700 text-white font-medium text-sm px-4 py-2.5 rounded-xl transition-colors shadow-sm"
         >
           <Plus className="w-4 h-4" />
           ثبت درخواست رزرو
@@ -87,7 +92,7 @@ export function CalendarPage({ locations, reservations, users, currentUser, onCr
       {/* Location selector */}
       <div className="flex gap-2 overflow-x-auto scrollbar-thin pb-2 mb-4">
         {locations.map((loc) => {
-          const isActive = loc.id === selectedLocationId;
+          const isActive = loc.id === activeLocationId;
           return (
             <button
               key={loc.id}
@@ -178,17 +183,14 @@ export function CalendarPage({ locations, reservations, users, currentUser, onCr
                   </td>
                   {DAYS_OF_WEEK.map((_, dayIndex) => {
                     const reservation = getSlotReservation(dayIndex, timeSlot);
-                    const isAvailable = !reservation || reservation.status === 'available';
                     const isPending = reservation?.status === 'pending';
                     const isConfirmed = reservation?.status === 'confirmed';
-                    const isRejected = reservation?.status === 'rejected';
 
                     return (
                       <td key={dayIndex} className="p-1.5 border-r border-slate-100 last:border-r-0 align-top">
-                        {reservation && reservation.status !== 'available' ? (
+                        {reservation ? (
                           <div
-                            onClick={() => isAvailable && openModalForSlot(dayIndex, timeSlot)}
-                            className={`rounded-lg p-2.5 text-right transition-all cursor-default h-full min-h-[80px] ${
+                            className={`rounded-lg p-2.5 text-right transition-all h-full min-h-[80px] ${
                               isPending ? 'bg-amber-50 border border-amber-200' :
                               isConfirmed ? 'bg-green-50 border border-green-200' :
                               'bg-red-50 border border-red-200'

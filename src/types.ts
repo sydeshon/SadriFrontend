@@ -1,4 +1,4 @@
-export type ReservationStatus = 'available' | 'pending' | 'confirmed' | 'rejected';
+export type ReservationStatus = 'pending' | 'confirmed' | 'rejected';
 
 export type PageKey =
   | 'calendar'
@@ -6,19 +6,27 @@ export type PageKey =
   | 'admin-dashboard'
   | 'locations'
   | 'requests'
-  | 'users'
-  | 'settings';
+  | 'users';
 
 export interface User {
   id: string;
+  name: string;
+  username: string;
+  color: string;
+  role: 'admin' | 'user';
+  active: boolean;
+  createdAt: string | null;
+  reservationCount: number;
+}
+
+/** داده‌ی مورد نیاز برای فرم رزرو؛ رمز عبور هرگز از سرور نمی‌آید. */
+export interface NewUser {
   name: string;
   username: string;
   password: string;
   color: string;
   role: 'admin' | 'user';
   active: boolean;
-  createdAt: string;
-  reservationCount: number;
 }
 
 export interface Location {
@@ -36,12 +44,14 @@ export interface Reservation {
   userColor: string;
   locationId: string;
   locationName: string;
+  /** تاریخ و ساعت واقعی رزرو از بک‌اند، به قالب Y-m-d H:i:s */
+  date: string;
   day: number;
   timeSlot: string;
   weekOffset: number;
   status: ReservationStatus;
   note: string;
-  createdAt: string;
+  createdAt: string | null;
 }
 
 export interface Toast {
@@ -50,14 +60,12 @@ export interface Toast {
   type: 'success' | 'error' | 'info';
 }
 
-export const TIME_SLOTS = [
-  '08:00 - 10:00',
-  '10:00 - 12:00',
-  '13:00 - 15:00',
-  '15:00 - 17:00',
-  '17:00 - 19:00',
-  '19:00 - 21:00',
-];
+/** شروع بازه‌های رزرو؛ باید با ساعات مجاز در بک‌اند یکی باشد. */
+export const SLOT_START_HOURS = [8, 10, 13, 15, 17, 19];
+
+export const TIME_SLOTS = SLOT_START_HOURS.map(
+  (h) => `${String(h).padStart(2, '0')}:00 - ${String(h + 2).padStart(2, '0')}:00`,
+);
 
 export const DAYS_OF_WEEK = [
   'شنبه',

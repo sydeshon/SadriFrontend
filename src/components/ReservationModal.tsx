@@ -13,7 +13,7 @@ interface ReservationModalProps {
   preselectedDay: number | null;
   preselectedTimeSlot: string | null;
   weekOffset: number;
-  onSubmit: (data: { userId: string; day: number; timeSlot: string; note: string }) => void;
+  onSubmit: (data: { userId: string; day: number; timeSlot: string; note: string }) => Promise<boolean>;
 }
 
 export function ReservationModal({
@@ -27,6 +27,8 @@ export function ReservationModal({
   weekOffset,
   onSubmit,
 }: ReservationModalProps) {
+  const isAdmin = currentUser.role === 'admin';
+  const selectableUsers = users.filter((u) => u.active);
   const [selectedUser, setSelectedUser] = useState(currentUser.id);
   const [selectedDay, setSelectedDay] = useState<number>(preselectedDay ?? 0);
   const [selectedTimeSlot, setSelectedTimeSlot] = useState<string>(preselectedTimeSlot ?? TIME_SLOTS[0]);
@@ -41,9 +43,15 @@ export function ReservationModal({
     }
   }, [open, currentUser.id, preselectedDay, preselectedTimeSlot]);
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    onSubmit({ userId: selectedUser, day: selectedDay, timeSlot: selectedTimeSlot, note });
+    // کاربر عادی فقط می‌تواند برای خودش رزرو ثبت کند
+    await onSubmit({
+      userId: isAdmin ? selectedUser : currentUser.id,
+      day: selectedDay,
+      timeSlot: selectedTimeSlot,
+      note,
+    });
   };
 
   if (!location) return null;
@@ -63,18 +71,31 @@ export function ReservationModal({
           </div>
         </div>
 
-        <div>
-          <label className="block text-sm font-medium text-slate-700 mb-2">کاربر</label>
-          <select
-            value={selectedUser}
-            onChange={(e) => setSelectedUser(e.target.value)}
-            className="w-full px-4 py-2.5 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-primary-400 focus:border-transparent transition-all bg-white"
-          >
-            {users.map((u) => (
-              <option key={u.id} value={u.id}>{u.name}</option>
-            ))}
-          </select>
-        </div>
+        {isAdmin ? (
+          <div>
+            <label htmlFor="reservation-user" className="block text-sm font-medium text-slate-700 mb-2">کاربر</label>
+            <select
+              id="reservation-user"
+              value={selectedUser}
+              onChange={(e) => setSelectedUser(e.target.value)}
+              className="w-full px-4 py-2.5 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-primary-400 focus:border-transparent transition-all bg-white"
+            >
+              {selectableUsers.map((u) => (
+                <option key={u.id} value={u.id}>{u.name}</option>
+              ))}
+            </select>
+          </div>
+        ) : (
+          <div className="flex items-center gap-3 bg-slate-50 rounded-xl px-4 py-3">
+            <span
+              className="w-8 h-8 rounded-full flex items-center justify-center text-white text-xs font-bold shrink-0"
+              style={{ backgroundColor: currentUser.color }}
+            >
+              {currentUser.name.charAt(0)}
+            </span>
+            <p className="text-sm text-slate-600">{currentUser.name}</p>
+          </div>
+        )}
 
         <div>
           <label className="block text-sm font-medium text-slate-700 mb-2">

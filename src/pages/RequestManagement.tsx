@@ -1,20 +1,22 @@
 import { useState } from 'react';
 import { Check, X, Clock, MapPin, Calendar, FileText, Filter, Search } from 'lucide-react';
-import type { Reservation, User } from '@/types';
+import type { Reservation } from '@/types';
 import { DAYS_OF_WEEK } from '@/types';
 import { StatusBadge } from '@/components/StatusBadge';
 import { Modal } from '@/components/Modal';
+import { formatReservationDate } from '@/api';
+
+type RequestStatusFilter = 'all' | Reservation['status'];
 
 interface RequestManagementProps {
   reservations: Reservation[];
-  users: User[];
-  onApprove: (id: string) => void;
-  onReject: (id: string) => void;
-  onToast: (message: string, type: 'success' | 'error' | 'info') => void;
+  onApprove: (id: string) => Promise<boolean>;
+  onReject: (id: string) => Promise<boolean>;
 }
 
-export function RequestManagement({ reservations, onApprove, onReject, onToast }: RequestManagementProps) {
-  const [filter, setFilter] = useState<'all' | 'pending' | 'confirmed' | 'rejected'>('pending');
+export function RequestManagement({ reservations, onApprove, onReject }: RequestManagementProps) {
+  const [filter, setFilter] = useState<RequestStatusFilter>('pending');
+  const [isSaving, setIsSaving] = useState(false);
   const [search, setSearch] = useState('');
   const [confirmAction, setConfirmAction] = useState<{ id: string; type: 'approve' | 'reject' } | null>(null);
   const [detailReservation, setDetailReservation] = useState<Reservation | null>(null);
@@ -34,16 +36,17 @@ export function RequestManagement({ reservations, onApprove, onReject, onToast }
     rejected: reservations.filter((r) => r.status === 'rejected').length,
   };
 
-  const handleConfirm = () => {
-    if (!confirmAction) return;
-    if (confirmAction.type === 'approve') {
-      onApprove(confirmAction.id);
-      onToast('درخواست رزرو تأیید شد', 'success');
-    } else {
-      onReject(confirmAction.id);
-      onToast('درخواست رزرو رد شد', 'info');
+  const handleConfirm = async () => {
+    if (!confirmAction || isSaving) return;
+    setIsSaving(true);
+    const done = confirmAction.type === 'approve'
+      ? await onApprove(confirmAction.id)
+      : await onReject(confirmAction.id);
+    setIsSaving(false);
+    // در خطا گفتار باز می‌ماند تا کاربر دوباره تلاش کند
+    if (done) {
+      setConfirmAction(null);
     }
-    setConfirmAction(null);
   };
 
   return (
@@ -133,7 +136,9 @@ export function RequestManagement({ reservations, onApprove, onReject, onToast }
                     <td className="px-5 py-3.5">
                       <div className="flex items-center gap-1.5">
                         <Calendar className="w-3.5 h-3.5 text-slate-400" />
-                        <span className="text-sm text-slate-600 whitespace-nowrap">{DAYS_OF_WEEK[r.day]}</span>
+                        <span className="text-sm text-slate-600 whitespace-nowrap">
+                          {DAYS_OF_WEEK[r.day]} • {formatReservationDate(r.date)}
+                        </span>
                       </div>
                       <div className="flex items-center gap-1.5 mt-1">
                         <Clock className="w-3.5 h-3.5 text-slate-400" />
@@ -198,7 +203,8 @@ export function RequestManagement({ reservations, onApprove, onReject, onToast }
         <div className="flex gap-3">
           <button
             onClick={handleConfirm}
-            className={`flex-1 py-2.5 rounded-xl text-white font-medium text-sm transition-colors ${
+            disabled={isSaving}
+            className={`flex-1 py-2.5 rounded-xl text-white font-medium text-sm transition-colors disabled:opacity-60 ${
               confirmAction?.type === 'approve' ? 'bg-green-600 hover:bg-green-700' : 'bg-red-500 hover:bg-red-600'
             }`}
           >
@@ -241,7 +247,9 @@ export function RequestManagement({ reservations, onApprove, onReject, onToast }
               </div>
               <div className="bg-slate-50 rounded-xl p-3">
                 <p className="text-xs text-slate-400 mb-1">روز</p>
-                <p className="text-sm text-slate-700">{DAYS_OF_WEEK[detailReservation.day]}</p>
+                <p className="text-sm text-slate-700">
+                  {DAYS_OF_WEEK[detailReservation.day]} • {formatReservationDate(detailReservation.date)}
+                </p>
               </div>
               <div className="bg-slate-50 rounded-xl p-3">
                 <p className="text-xs text-slate-400 mb-1">ساعت</p>

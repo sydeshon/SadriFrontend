@@ -1,44 +1,98 @@
-import type { Location, Reservation, User, ReservationStatus } from '@/types';
-import { TIME_SLOTS } from '@/types';
+import type { Location, NewUser, Reservation, User } from '@/types';
+import { SLOT_START_HOURS, TIME_SLOTS } from '@/types';
 
-const SLOT_START_HOURS = [8, 10, 13, 15, 17, 19];
+/** مسیر پایه‌ی API. در حالت توسعه توسط vite proxy به بک‌اند PHP وصل می‌شود. */
+const API_BASE = (import.meta.env.VITE_API_BASE as string | undefined) ?? '/api';
 
-async function apiJson<T>(url: string, options: RequestInit = {}): Promise<T> {
-  const res = await fetch(url, { credentials: 'include', ...options });
-  const data = await res.json();
-  if (!res.ok) {
-    throw Object.assign(new Error(data?.error || `HTTP ${res.status}`), { status: res.status, data });
+const DAY_MS = 86_400_000;
+
+/** خطای API با کد خطای بک‌اند (مثل slot_taken / duplicate_username). */
+export class ApiError extends Error {
+  readonly status: number;
+  readonly code: string;
+
+  constructor(message: string, status: number, code: string) {
+    super(message);
+    this.name = 'ApiError';
+    this.status = status;
+    this.code = code;
   }
-  return data as T;
 }
 
-function jsonPost(url: string, body: object) {
-  return apiJson(url, {
+export function apiErrorCode(error: unknown): string {
+  return error instanceof ApiError ? error.code : 'unknown';
+}
+
+async function apiJson<T>(path: string, options: RequestInit = {}): Promise<T> {
+  const res = await fetch(`${API_BASE}${path}`, {
+    credentials: 'include',
+    ...options,
+  });
+
+  const text = await res.text();
+  const data = text ? (JSON.parse(text) as T & { error?: string }) : ({} as T & { error?: string });
+
+  if (!res.ok) {
+    throw new ApiError(
+      data?.error ?? `HTTP ${res.status}`,
+      res.status,
+      data?.error ?? 'request_failed',
+    );
+  }
+  return data;
+}
+
+function jsonPost<T>(path: string, body: object): Promise<T> {
+  return apiJson<T>(path, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
   });
 }
 
-// ---------- تبدیل تاریخ <-> بازه تقویم ----------
+function formPost<T>(path: string, fields: Record<string, string>): Promise<T> {
+  return apiJson<T>(path, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams(fields),
+  });
+}
 
-// شنبه = روز صفر هفته
-function getWeekStart(now = new Date()): Date {
-  const d = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+/* ---------------- تبدیل تاریخ <-> خانه‌های تقویم ---------------- */
+
+/** 'Y-m-d H:i:s' یا ISO را به Date محلی تبدیل می‌کند؛ برای تاریخ نامعتبر null. */
+export function parseDateTime(value: string): Date | null {
+  const match = /^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})(?::(\d{2}))?$/.exec(value.trim());
+  if (!match) {
+    return null;
+  }
+  const [, y, mo, d, h, mi, s] = match;
+  const date = new Date(+y, +mo - 1, +d, +h, +mi, +(s ?? '0'));
+  return Number.isNaN(date.getTime()) ? null : date;
+}
+
+/** شماره‌ی روز از epoch (بر پایه‌ی تاریخ محلی) — مستقل از تغییر ساعت تابستانی. */
+function dayIndex(date: Date): number {
+  return Math.floor(Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()) / DAY_MS);
+}
+
+/** روز شروع هفته‌ی جاری (شنبه = ۰) */
+function currentWeekStartIndex(): number {
+  const now = new Date();
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
   // jsDay: یکشنبه=0 ... شنبه=6 → شنبه‌محور: شنبه=0
-  const satIndex = (d.getDay() + 1) % 7;
-  d.setDate(d.getDate() - satIndex);
-  return d;
+  const satIndex = (today.getDay() + 1) % 7;
+  return dayIndex(today) - satIndex;
 }
 
 export function dateToSlot(dateStr: string): { day: number; timeSlot: string; weekOffset: number } {
-  const date = new Date(dateStr.replace(' ', 'T'));
-  const weekStart = getWeekStart();
-  const diffDays = Math.floor((date.getTime() - weekStart.getTime()) / 86400000);
+  const date = parseDateTime(dateStr) ?? new Date();
+  const diffDays = dayIndex(date) - currentWeekStartIndex();
   const weekOffset = Math.floor(diffDays / 7);
   const day = ((diffDays % 7) + 7) % 7;
   const hour = date.getHours();
-  let slotIndex = SLOT_START_HOURS.findIndex((h: number) => h === hour);
+
+  let slotIndex = SLOT_START_HOURS.indexOf(hour);
   if (slotIndex === -1) {
     slotIndex = 0;
     for (let i = 0; i < SLOT_START_HOURS.length; i++) {
@@ -49,17 +103,29 @@ export function dateToSlot(dateStr: string): { day: number; timeSlot: string; we
 }
 
 export function slotToDate(day: number, timeSlot: string, weekOffset: number): string {
-  const hour = SLOT_START_HOURS[TIME_SLOTS.indexOf(timeSlot)] ?? 8;
-  const d = getWeekStart();
-  d.setDate(d.getDate() + weekOffset * 7 + day);
-  d.setHours(hour, 0, 0, 0);
+  const hour = SLOT_START_HOURS[TIME_SLOTS.indexOf(timeSlot)] ?? SLOT_START_HOURS[0];
+  const target = new Date(
+    (currentWeekStartIndex() + weekOffset * 7 + day) * DAY_MS,
+  );
   const pad = (n: number) => String(n).padStart(2, '0');
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:00:00`;
+  return (
+    `${target.getUTCFullYear()}-${pad(target.getUTCMonth() + 1)}-${pad(target.getUTCDate())}` +
+    ` ${pad(hour)}:00:00`
+  );
 }
 
-// ---------- API ----------
+/** تاریخ شمسی برای نمایش، از روی رشته‌ی 'Y-m-d H:i:s' بک‌اند. */
+export function formatReservationDate(dateStr: string): string {
+  const date = parseDateTime(dateStr);
+  if (!date) {
+    return dateStr;
+  }
+  return date.toLocaleDateString('fa-IR', { year: 'numeric', month: '2-digit', day: '2-digit' });
+}
 
-export interface ApiRequest {
+/* ---------------- API ---------------- */
+
+interface ApiRequest {
   id: string;
   userId: string;
   userName: string;
@@ -68,42 +134,69 @@ export interface ApiRequest {
   locationName: string;
   date: string;
   note: string;
-  status: 'pending' | 'confirmed' | 'rejected';
-  createdAt: string;
+  status: Reservation['status'];
+  createdAt: string | null;
 }
 
 function toReservation(r: ApiRequest): Reservation {
-  const { day, timeSlot, weekOffset } = dateToSlot(r.date);
   return {
-    id: r.id,
-    userId: r.userId,
-    userName: r.userName,
-    userColor: r.userColor,
-    locationId: r.locationId,
-    locationName: r.locationName,
-    day,
-    timeSlot,
-    weekOffset,
-    status: r.status as ReservationStatus,
-    note: r.note,
-    createdAt: r.createdAt ?? r.date,
+    ...r,
+    ...dateToSlot(r.date),
+    note: r.note ?? '',
+    createdAt: r.createdAt ?? null,
   };
 }
 
+export interface LoginResponse {
+  isloggined: boolean;
+  user: User | null;
+}
+
 export const api = {
+  async checkSession(): Promise<LoginResponse> {
+    return apiJson<LoginResponse>('/isloggined.php');
+  },
+
+  async login(username: string, password: string): Promise<LoginResponse> {
+    return formPost<LoginResponse>('/login.php', { username, password });
+  },
+
+  async logout(): Promise<{ ok: boolean }> {
+    return jsonPost('/logout.php', {});
+  },
+
+  /** فقط برای مدیر — بک‌اند برای کاربر عادی 403 برمی‌گرداند. */
   async getUsers(): Promise<User[]> {
-    const data = await apiJson<{ users: User[] }>('/api/users.php');
+    const data = await apiJson<{ users: User[] }>('/users.php');
     return data.users;
   },
 
   async getLocations(): Promise<Location[]> {
-    const data = await apiJson<{ locations: Location[] }>('/api/locations.php');
+    const data = await apiJson<{ locations: Location[] }>('/locations.php');
     return data.locations;
   },
 
   async getRequests(): Promise<Reservation[]> {
-    const data = await apiJson<{ requests: ApiRequest[] }>('/api/requests.php');
+    const data = await apiJson<{ requests: ApiRequest[] }>('/requests.php');
     return data.requests.map(toReservation);
+  },
+
+  async getNotifications(): Promise<{ id: number; title: string; date: string }[]> {
+    const data = await apiJson<{ notifications: { id: number; title: string; date: string }[] }>(
+      '/notifications.php',
+    );
+    return data.notifications ?? [];
+  },
+
+  async getStats(): Promise<{
+    totalReservations: number;
+    pendingRequests: number;
+    acceptedReserves: number;
+    activeUsers: number;
+    users: number;
+    locations: number;
+  }> {
+    return apiJson('/stats.php');
   },
 
   async createRequest(input: {
@@ -113,8 +206,8 @@ export const api = {
     timeSlot: string;
     weekOffset: number;
     note: string;
-  }) {
-    return jsonPost('/api/requests.php', {
+  }): Promise<{ ok: boolean; id: string }> {
+    return jsonPost('/requests.php', {
       action: 'create',
       userId: input.userId,
       locationId: input.locationId,
@@ -123,19 +216,19 @@ export const api = {
     });
   },
 
-  async setRequestStatus(id: string, status: 'accepted' | 'rejected') {
-    return jsonPost('/api/requests.php', {
+  async setRequestStatus(id: string, status: 'accepted' | 'rejected'): Promise<{ ok: boolean }> {
+    return jsonPost('/requests.php', {
       action: status === 'accepted' ? 'accept' : 'reject',
       id,
     });
   },
 
-  async deleteRequest(id: string) {
-    return jsonPost('/api/requests.php', { action: 'delete', id });
+  async deleteRequest(id: string): Promise<{ ok: boolean }> {
+    return jsonPost('/requests.php', { action: 'delete', id });
   },
 
-  async updateLocation(location: Location) {
-    return jsonPost('/api/locations.php', {
+  async updateLocation(location: Location): Promise<{ ok: boolean }> {
+    return jsonPost('/locations.php', {
       action: 'update',
       id: location.id,
       name: location.name,
@@ -145,36 +238,25 @@ export const api = {
     });
   },
 
-  async addUser(user: Omit<User, 'id' | 'createdAt' | 'reservationCount'>) {
-    return jsonPost('/api/users.php', {
-      action: 'add',
-      name: user.name,
-      username: user.username,
-      password: user.password,
-      color: user.color,
-      role: user.role,
-      active: user.active,
-    });
+  async addUser(user: NewUser): Promise<{ ok: boolean; id: string }> {
+    return jsonPost('/users.php', { action: 'add', ...user });
   },
 
-  async updateUser(user: User) {
-    return jsonPost('/api/users.php', {
+  /** password خالی یعنی «رمز تغییر نکند». */
+  async updateUser(user: User, password: string): Promise<{ ok: boolean }> {
+    return jsonPost('/users.php', {
       action: 'update',
       id: user.id,
       name: user.name,
       username: user.username,
-      password: user.password,
+      password,
       color: user.color,
       role: user.role,
       active: user.active,
     });
   },
 
-  async deleteUser(id: string) {
-    return jsonPost('/api/users.php', { action: 'delete', id });
-  },
-
-  async logout() {
-    return jsonPost('/api/logout.php', {});
+  async deleteUser(id: string): Promise<{ ok: boolean }> {
+    return jsonPost('/users.php', { action: 'delete', id });
   },
 };

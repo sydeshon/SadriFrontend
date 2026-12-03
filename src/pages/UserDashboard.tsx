@@ -2,6 +2,7 @@ import { Calendar, Clock, MapPin, CheckCircle2, Loader2, XCircle, CalendarDays }
 import type { Reservation, User } from '@/types';
 import { DAYS_OF_WEEK } from '@/types';
 import { StatusBadge } from '@/components/StatusBadge';
+import { formatReservationDate } from '@/api';
 
 interface UserDashboardProps {
   currentUser: User;
@@ -22,7 +23,12 @@ export function UserDashboard({ currentUser, reservations, onNavigateCalendar }:
     { label: 'رد شده', value: rejected, icon: <XCircle className="w-5 h-5" />, color: 'text-red-600 bg-red-50' },
   ];
 
-  const sortedReservations = [...myReservations].sort((a, b) => a.weekOffset - b.weekOffset);
+  const sortedReservations = [...myReservations].sort(
+    (a, b) =>
+      b.date.localeCompare(a.date) ||
+      a.day - b.day ||
+      a.timeSlot.localeCompare(b.timeSlot),
+  );
 
   return (
     <div className="p-6 lg:p-8 max-w-5xl mx-auto">
@@ -90,7 +96,9 @@ export function UserDashboard({ currentUser, reservations, onNavigateCalendar }:
                       </div>
                     </td>
                     <td className="px-5 py-3.5">
-                      <span className="text-sm text-slate-600">{DAYS_OF_WEEK[r.day]}</span>
+                      <span className="text-sm text-slate-600">
+                        {DAYS_OF_WEEK[r.day]} • {formatReservationDate(r.date)}
+                      </span>
                       <span className="text-xs text-slate-400 block">
                         {r.weekOffset === 0 ? 'این هفته' : r.weekOffset > 0 ? `${r.weekOffset} هفته بعد` : `${Math.abs(r.weekOffset)} هفته قبل`}
                       </span>

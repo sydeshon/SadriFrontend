@@ -1,4 +1,4 @@
-import { CalendarHeart, LayoutDashboard, MapPin, Inbox, Users, Settings, LogOut, Calendar, ChevronLeft, ChevronRight, X } from 'lucide-react';
+import { CalendarHeart, LayoutDashboard, MapPin, Inbox, Users, LogOut, Calendar, ChevronLeft, ChevronRight, X } from 'lucide-react';
 import type { PageKey, User } from '@/types';
 
 interface SidebarProps {
@@ -19,7 +19,6 @@ const adminNavItems: { key: PageKey; label: string; icon: React.ReactNode }[] = 
   { key: 'requests', label: 'مدیریت درخواست‌ها', icon: <Inbox className="w-5 h-5" /> },
   { key: 'locations', label: 'مدیریت فضاها', icon: <MapPin className="w-5 h-5" /> },
   { key: 'users', label: 'مدیریت کاربران', icon: <Users className="w-5 h-5" /> },
-  { key: 'settings', label: 'تنظیمات', icon: <Settings className="w-5 h-5" /> },
 ];
 
 const userNavItems: { key: PageKey; label: string; icon: React.ReactNode }[] = [

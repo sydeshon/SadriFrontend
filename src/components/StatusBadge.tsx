@@ -1,4 +1,4 @@
-import { Clock, CheckCircle2, XCircle, Loader2 } from 'lucide-react';
+import { CheckCircle2, XCircle, Loader2 } from 'lucide-react';
 import type { ReservationStatus } from '@/types';
 
 interface StatusBadgeProps {
@@ -11,11 +11,6 @@ export function StatusBadge({ status, showIcon = true }: StatusBadgeProps) {
     ReservationStatus,
     { label: string; className: string; icon: React.ReactNode }
   > = {
-    available: {
-      label: 'آزاد',
-      className: 'bg-slate-100 text-slate-500',
-      icon: <Clock className="w-3.5 h-3.5" />,
-    },
     pending: {
       label: 'در انتظار',
       className: 'bg-amber-100 text-amber-700',

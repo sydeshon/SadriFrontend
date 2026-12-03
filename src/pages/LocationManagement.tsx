@@ -1,21 +1,21 @@
 import { useState } from 'react';
-import { MapPin, Users, Edit2, Save, X, Building } from 'lucide-react';
+import { Users, Edit2, Save, X, Building } from 'lucide-react';
 import type { Location } from '@/types';
-import { Modal } from '@/components/Modal';
 
 interface LocationManagementProps {
   locations: Location[];
-  onUpdate: (location: Location) => void;
-  onToast: (message: string, type: 'success' | 'error' | 'info') => void;
+  /** نتیجه در App و به‌صورت Toast از روی پاسخ واقعی سرور اعلام می‌شود. */
+  onUpdate: (location: Location) => Promise<boolean>;
 }
 
-export function LocationManagement({ locations, onUpdate, onToast }: LocationManagementProps) {
+export function LocationManagement({ locations, onUpdate }: LocationManagementProps) {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editName, setEditName] = useState('');
   const [editCapacity, setEditCapacity] = useState(0);
   const [editFacilities, setEditFacilities] = useState<string[]>([]);
   const [editDescription, setEditDescription] = useState('');
   const [facilityInput, setFacilityInput] = useState('');
+  const [validationError, setValidationError] = useState('');
 
   const startEdit = (loc: Location) => {
     setEditingId(loc.id);
@@ -28,19 +28,27 @@ export function LocationManagement({ locations, onUpdate, onToast }: LocationMan
   const cancelEdit = () => {
     setEditingId(null);
     setFacilityInput('');
+    setValidationError('');
   };
 
-  const saveEdit = () => {
+  const saveEdit = async () => {
     const loc = locations.find((l) => l.id === editingId);
-    if (loc) {
-      onUpdate({
-        ...loc,
-        name: editName,
-        capacity: editCapacity,
-        facilities: editFacilities,
-        description: editDescription,
-      });
-      onToast('اطلاعات فضا با موفقیت به‌روزرسانی شد', 'success');
+    if (!loc) return;
+
+    const name = editName.trim();
+    const description = editDescription.trim();
+    if (!name) {
+      setValidationError('نام فضا نمی‌تواند خالی باشد');
+      return;
+    }
+    if (!Number.isFinite(editCapacity) || editCapacity < 1) {
+      setValidationError('ظرفیت باید دست‌کم ۱ نفر باشد');
+      return;
+    }
+
+    setValidationError('');
+    const saved = await onUpdate({ ...loc, name, capacity: editCapacity, facilities: editFacilities, description });
+    if (saved) {
       cancelEdit();
     }
   };
@@ -64,6 +72,11 @@ export function LocationManagement({ locations, onUpdate, onToast }: LocationMan
         <p className="text-sm text-slate-500 mt-1">ویرایش اطلاعات و امکانات {locations.length} فضای رزرو</p>
       </div>
 
+      {locations.length === 0 ? (
+        <div className="bg-white rounded-2xl border border-slate-200 p-10 text-center">
+          <p className="text-sm text-slate-400">هنوز فضایی تعریف نشده است</p>
+        </div>
+      ) : (
       <div className="grid sm:grid-cols-2 gap-4">
         {locations.map((loc) => {
           const isEditing = editingId === loc.id;
@@ -103,6 +116,11 @@ export function LocationManagement({ locations, onUpdate, onToast }: LocationMan
                   </>
                 ) : (
                   <div className="space-y-3 animate-fade-in">
+                    {validationError && (
+                      <p className="text-xs text-red-600 bg-red-50 border border-red-200 rounded-lg px-3 py-2">
+                        {validationError}
+                      </p>
+                    )}
                     <div>
                       <label className="block text-xs font-medium text-slate-600 mb-1">نام فضا</label>
                       <input
@@ -116,8 +134,9 @@ export function LocationManagement({ locations, onUpdate, onToast }: LocationMan
                       <label className="block text-xs font-medium text-slate-600 mb-1">ظرفیت (نفر)</label>
                       <input
                         type="number"
+                        min={1}
                         value={editCapacity}
-                        onChange={(e) => setEditCapacity(parseInt(e.target.value) || 0)}
+                        onChange={(e) => setEditCapacity(parseInt(e.target.value, 10) || 0)}
                         className="w-full px-3 py-2 rounded-lg border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-primary-400"
                       />
                     </div>
@@ -180,6 +199,7 @@ export function LocationManagement({ locations, onUpdate, onToast }: LocationMan
           );
         })}
       </div>
+      )}
     </div>
   );
 }

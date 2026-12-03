@@ -1,18 +1,19 @@
 import { useState } from 'react';
-import { UserPlus, Edit2, Trash2, Search, Users as UsersIcon, X } from 'lucide-react';
-import type { User } from '@/types';
+import { UserPlus, Edit2, Trash2, Search, Users as UsersIcon, Eye, EyeOff } from 'lucide-react';
+import type { NewUser, User } from '@/types';
 import { USER_COLORS } from '@/types';
 import { Modal } from '@/components/Modal';
 
 interface UserManagementProps {
   users: User[];
-  onAdd: (user: Omit<User, 'id' | 'createdAt' | 'reservationCount'>) => void;
-  onUpdate: (user: User) => void;
-  onDelete: (id: string) => void;
-  onToast: (message: string, type: 'success' | 'error' | 'info') => void;
+  currentUserId: string;
+  onAdd: (user: NewUser) => Promise<boolean>;
+  /** رمز خالی یعنی «رمز تغییر نکند». */
+  onUpdate: (user: User, password: string) => Promise<boolean>;
+  onDelete: (id: string) => Promise<boolean>;
 }
 
-export function UserManagement({ users, onAdd, onUpdate, onDelete, onToast }: UserManagementProps) {
+export function UserManagement({ users, currentUserId, onAdd, onUpdate, onDelete }: UserManagementProps) {
   const [search, setSearch] = useState('');
   const [modalOpen, setModalOpen] = useState(false);
   const [editingUser, setEditingUser] = useState<User | null>(null);
@@ -22,9 +23,14 @@ export function UserManagement({ users, onAdd, onUpdate, onDelete, onToast }: Us
   const [name, setName] = useState('');
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [color, setColor] = useState(USER_COLORS[0]);
   const [role, setRole] = useState<'admin' | 'user'>('user');
   const [active, setActive] = useState(true);
+  const [formError, setFormError] = useState('');
+  const [isSaving, setIsSaving] = useState(false);
+
+  const isSelf = editingUser?.id === currentUserId;
 
   const filtered = users.filter((u) => {
     if (!search) return true;
@@ -37,9 +43,11 @@ export function UserManagement({ users, onAdd, onUpdate, onDelete, onToast }: Us
     setName('');
     setUsername('');
     setPassword('');
+    setShowPassword(false);
     setColor(USER_COLORS[users.length % USER_COLORS.length]);
     setRole('user');
     setActive(true);
+    setFormError('');
     setModalOpen(true);
   };
 
@@ -47,37 +55,59 @@ export function UserManagement({ users, onAdd, onUpdate, onDelete, onToast }: Us
     setEditingUser(u);
     setName(u.name);
     setUsername(u.username);
-    setPassword(u.password);
+    // رمز عبور هیچ‌وقت از سرور نمی‌آید؛ خالی = بدون تغییر
+    setPassword('');
+    setShowPassword(false);
     setColor(u.color);
     setRole(u.role);
     setActive(u.active);
+    setFormError('');
     setModalOpen(true);
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!name.trim() || !username.trim() || !password.trim()) {
-      onToast('لطفاً تمام فیلدها را پر کنید', 'error');
+    if (isSaving) return;
+
+    const trimmedName = name.trim();
+    const trimmedUsername = username.trim();
+
+    if (!trimmedName || !trimmedUsername) {
+      setFormError('نام و نام کاربری الزامی است');
       return;
     }
-    if (editingUser) {
-      onUpdate({ ...editingUser, name, username, password, color, role, active });
-      onToast('اطلاعات کاربر به‌روزرسانی شد', 'success');
-    } else {
-      if (users.length >= 50) {
-        onToast('به محدودیت ۵۰ کاربر رسیده‌اید', 'error');
-        return;
-      }
-      onAdd({ name, username, password, color, role, active });
-      onToast('کاربر جدید با موفقیت اضافه شد', 'success');
+    if (!editingUser && password.length < 4) {
+      setFormError('رمز عبور جدید دست‌کم باید ۴ نویسه باشد');
+      return;
     }
-    setModalOpen(false);
+
+    setIsSaving(true);
+    setFormError('');
+    const saved = editingUser
+      ? await onUpdate(
+          { ...editingUser, name: trimmedName, username: trimmedUsername, color, role, active },
+          password,
+        )
+      : await onAdd({
+          name: trimmedName,
+          username: trimmedUsername,
+          password,
+          color,
+          role,
+          active,
+        });
+    setIsSaving(false);
+    if (saved) {
+      setModalOpen(false);
+    }
   };
 
-  const handleDelete = () => {
-    if (deleteConfirm) {
-      onDelete(deleteConfirm.id);
-      onToast('کاربر حذف شد', 'info');
+  const handleDelete = async () => {
+    if (!deleteConfirm || isSaving) return;
+    setIsSaving(true);
+    const removed = await onDelete(deleteConfirm.id);
+    setIsSaving(false);
+    if (removed) {
       setDeleteConfirm(null);
     }
   };
@@ -89,31 +119,16 @@ export function UserManagement({ users, onAdd, onUpdate, onDelete, onToast }: Us
           <h1 className="text-xl font-bold text-slate-800">مدیریت کاربران</h1>
           <p className="text-sm text-slate-500 mt-1 flex items-center gap-1.5">
             <UsersIcon className="w-4 h-4" />
-            {users.length} از ۵۰ کاربر ثبت شده
+            {users.length} کاربر ثبت شده
           </p>
         </div>
         <button
           onClick={openAdd}
-          disabled={users.length >= 50}
-          className="inline-flex items-center gap-2 bg-primary-600 hover:bg-primary-700 disabled:bg-slate-300 text-white font-medium text-sm px-4 py-2.5 rounded-xl transition-colors shadow-sm"
+          className="inline-flex items-center gap-2 bg-primary-600 hover:bg-primary-700 text-white font-medium text-sm px-4 py-2.5 rounded-xl transition-colors shadow-sm"
         >
           <UserPlus className="w-4 h-4" />
           افزودن کاربر
         </button>
-      </div>
-
-      {/* User limit bar */}
-      <div className="bg-white rounded-xl border border-slate-200 p-4 mb-4">
-        <div className="flex items-center justify-between mb-2">
-          <span className="text-xs font-medium text-slate-500">سقف کاربران</span>
-          <span className="text-xs text-slate-400">{users.length} / 50</span>
-        </div>
-        <div className="h-2 bg-slate-100 rounded-full overflow-hidden">
-          <div
-            className="h-full bg-primary-500 rounded-full transition-all"
-            style={{ width: `${(users.length / 50) * 100}%` }}
-          />
-        </div>
       </div>
 
       {/* Search */}
@@ -188,12 +203,16 @@ export function UserManagement({ users, onAdd, onUpdate, onDelete, onToast }: Us
                     <div className="flex items-center justify-center gap-1.5">
                       <button
                         onClick={() => openEdit(u)}
+                        aria-label={`ویرایش ${u.name}`}
+                        title="ویرایش"
                         className="p-2 rounded-lg text-slate-400 hover:bg-slate-50 hover:text-primary-600 transition-colors"
                       >
                         <Edit2 className="w-4 h-4" />
                       </button>
                       <button
                         onClick={() => setDeleteConfirm(u)}
+                        aria-label={`حذف ${u.name}`}
+                        title="حذف"
                         className="p-2 rounded-lg text-slate-400 hover:bg-red-50 hover:text-red-500 transition-colors"
                       >
                         <Trash2 className="w-4 h-4" />
@@ -235,15 +254,30 @@ export function UserManagement({ users, onAdd, onUpdate, onDelete, onToast }: Us
               className="w-full px-4 py-2.5 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-primary-400 font-mono"
             />
           </div>
+          {formError && (
+            <p className="text-xs text-red-600 bg-red-50 border border-red-200 rounded-lg px-3 py-2">{formError}</p>
+          )}
           <div>
-            <label className="block text-sm font-medium text-slate-700 mb-2">رمز عبور</label>
-            <input
-              type="text"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              placeholder="رمز عبور"
-              className="w-full px-4 py-2.5 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-primary-400"
-            />
+            <label className="block text-sm font-medium text-slate-700 mb-2" htmlFor="user-password">رمز عبور</label>
+            <div className="relative">
+              <input
+                id="user-password"
+                type={showPassword ? 'text' : 'password'}
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                autoComplete={editingUser ? 'new-password' : 'off'}
+                placeholder={editingUser ? 'برای تغییر رمز وارد کنید (خالی = بدون تغییر)' : 'رمز عبور'}
+                className="w-full px-4 py-2.5 pl-11 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-primary-400"
+              />
+              <button
+                type="button"
+                onClick={() => setShowPassword((v) => !v)}
+                aria-label={showPassword ? 'پنهان کردن رمز' : 'نمایش رمز'}
+                className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 transition-colors"
+              >
+                {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+              </button>
+            </div>
           </div>
           <div>
             <label className="block text-sm font-medium text-slate-700 mb-2">رنگ کاربر</label>
@@ -264,7 +298,11 @@ export function UserManagement({ users, onAdd, onUpdate, onDelete, onToast }: Us
           <div className="grid grid-cols-2 gap-3">
             <div>
               <label className="block text-sm font-medium text-slate-700 mb-2">نقش</label>
+              {isSelf && (
+                <p className="text-[11px] text-amber-600 mb-1">حساب خودتان را نمی‌توانید تغییر نقش یا غیرفعال کنید</p>
+              )}
               <select
+                disabled={isSelf}
                 value={role}
                 onChange={(e) => setRole(e.target.value as 'admin' | 'user')}
                 className="w-full px-4 py-2.5 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-primary-400 bg-white"
@@ -276,6 +314,7 @@ export function UserManagement({ users, onAdd, onUpdate, onDelete, onToast }: Us
             <div>
               <label className="block text-sm font-medium text-slate-700 mb-2">وضعیت</label>
               <select
+                disabled={isSelf}
                 value={active ? 'active' : 'inactive'}
                 onChange={(e) => setActive(e.target.value === 'active')}
                 className="w-full px-4 py-2.5 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-primary-400 bg-white"
@@ -288,9 +327,10 @@ export function UserManagement({ users, onAdd, onUpdate, onDelete, onToast }: Us
           <div className="flex gap-3 pt-2">
             <button
               type="submit"
-              className="flex-1 py-2.5 rounded-xl bg-primary-600 text-white font-medium text-sm hover:bg-primary-700 transition-colors"
+              disabled={isSaving}
+              className="flex-1 py-2.5 rounded-xl bg-primary-600 text-white font-medium text-sm hover:bg-primary-700 disabled:opacity-60 transition-colors"
             >
-              {editingUser ? 'ذخیره تغییرات' : 'افزودن کاربر'}
+              {isSaving ? 'در حال ذخیره...' : editingUser ? 'ذخیره تغییرات' : 'افزودن کاربر'}
             </button>
             <button
               type="button"
@@ -311,14 +351,15 @@ export function UserManagement({ users, onAdd, onUpdate, onDelete, onToast }: Us
         maxWidth="max-w-sm"
       >
         <p className="text-sm text-slate-600 mb-5">
-          آیا از حذف کاربر «{deleteConfirm?.name}» اطمینان دارید؟ این عملیات قابل بازگشت نیست.
+          آیا از حذف کاربر «{deleteConfirm?.name}» اطمینان دارید؟ رزروهای این کاربر نیز حذف می‌شود و این عملیات قابل بازگشت نیست.
         </p>
         <div className="flex gap-3">
           <button
             onClick={handleDelete}
-            className="flex-1 py-2.5 rounded-xl bg-red-500 hover:bg-red-600 text-white font-medium text-sm transition-colors"
+            disabled={isSaving}
+            className="flex-1 py-2.5 rounded-xl bg-red-500 hover:bg-red-600 text-white font-medium text-sm transition-colors disabled:opacity-60"
           >
-            حذف کن
+            {isSaving ? 'در حال حذف...' : 'حذف کن'}
           </button>
           <button
             onClick={() => setDeleteConfirm(null)}
