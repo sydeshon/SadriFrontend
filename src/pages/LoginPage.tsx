@@ -43,10 +43,12 @@ export function LoginPage({ onLogin }: LoginPageProps) {
         >
           <div className="space-y-5">
             <div>
-              <label className="block text-sm font-medium text-slate-700 mb-2">نام کاربری</label>
+              <label htmlFor="login-username" className="block text-sm font-medium text-slate-700 mb-2">نام کاربری</label>
               <div className="relative">
                 <UserIcon className="absolute right-3 top-1/2 -translate-y-1/2 w-5 h-5 text-slate-400" />
                 <input
+                  id="login-username"
+                  name="username"
                   type="text"
                   value={username}
                   onChange={(e) => setUsername(e.target.value)}
@@ -59,10 +61,12 @@ export function LoginPage({ onLogin }: LoginPageProps) {
             </div>
 
             <div>
-              <label className="block text-sm font-medium text-slate-700 mb-2">رمز عبور</label>
+              <label htmlFor="login-password" className="block text-sm font-medium text-slate-700 mb-2">رمز عبور</label>
               <div className="relative">
                 <Lock className="absolute right-3 top-1/2 -translate-y-1/2 w-5 h-5 text-slate-400" />
                 <input
+                  id="login-password"
+                  name="password"
                   type={showPassword ? 'text' : 'password'}
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
@@ -74,6 +78,7 @@ export function LoginPage({ onLogin }: LoginPageProps) {
                 <button
                   type="button"
                   onClick={() => setShowPassword(!showPassword)}
+                  aria-label={showPassword ? 'پنهان کردن رمز عبور' : 'نمایش رمز عبور'}
                   className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 transition-colors"
                 >
                   {showPassword ? <EyeOff className="w-5 h-5" /> : <Eye className="w-5 h-5" />}

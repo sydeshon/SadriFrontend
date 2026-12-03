@@ -104,14 +104,51 @@ export function dateToSlot(dateStr: string): { day: number; timeSlot: string; we
 
 export function slotToDate(day: number, timeSlot: string, weekOffset: number): string {
   const hour = SLOT_START_HOURS[TIME_SLOTS.indexOf(timeSlot)] ?? SLOT_START_HOURS[0];
-  const target = new Date(
-    (currentWeekStartIndex() + weekOffset * 7 + day) * DAY_MS,
-  );
+  const target = slotDate(day, weekOffset);
   const pad = (n: number) => String(n).padStart(2, '0');
   return (
     `${target.getUTCFullYear()}-${pad(target.getUTCMonth() + 1)}-${pad(target.getUTCDate())}` +
     ` ${pad(hour)}:00:00`
   );
+}
+
+/**
+ * تاریخ واقعی یک خانه از تقویم.
+ * روز به‌صورت UTC ساخته می‌شود تا در منطقه‌ی زمانی منفی یک روز جابه‌جا نشود.
+ */
+export function slotDate(day: number, weekOffset: number): Date {
+  return new Date((currentWeekStartIndex() + weekOffset * 7 + day) * DAY_MS);
+}
+
+function formatGregInPersian(date: Date, options: Intl.DateTimeFormatOptions): string {
+  return date.toLocaleDateString('fa-IR', { ...options, timeZone: 'UTC' });
+}
+
+/** «۵ آذر» — برای سرستون روزهای تقویم */
+export function formatShortDate(day: number, weekOffset: number): string {
+  return formatGregInPersian(slotDate(day, weekOffset), { day: 'numeric', month: 'long' });
+}
+
+/** «۵ آذر ۱۴۰۵» */
+export function formatFullDate(day: number, weekOffset: number): string {
+  return formatGregInPersian(slotDate(day, weekOffset), {
+    day: 'numeric',
+    month: 'long',
+    year: 'numeric',
+  });
+}
+
+/** بازه‌ی تاریخ هفته‌ی در حال نمایش، مثل «۱ آذر تا ۷ آذر ۱۴۰۵» */
+export function formatWeekRange(weekOffset: number): string {
+  const start = slotDate(0, weekOffset);
+  const end = slotDate(6, weekOffset);
+  const dayMonth = (d: Date) => formatGregInPersian(d, { day: 'numeric', month: 'long' });
+  const year = (d: Date) => formatGregInPersian(d, { year: 'numeric' });
+
+  if (start.getUTCFullYear() === end.getUTCFullYear()) {
+    return `${dayMonth(start)} تا ${dayMonth(end)} ${year(end)}`;
+  }
+  return `${dayMonth(start)} ${year(start)} تا ${dayMonth(end)} ${year(end)}`;
 }
 
 /** تاریخ شمسی برای نمایش، از روی رشته‌ی 'Y-m-d H:i:s' بک‌اند. */
@@ -120,7 +157,7 @@ export function formatReservationDate(dateStr: string): string {
   if (!date) {
     return dateStr;
   }
-  return date.toLocaleDateString('fa-IR', { year: 'numeric', month: '2-digit', day: '2-digit' });
+  return date.toLocaleDateString('fa-IR', { year: 'numeric', month: 'long', day: 'numeric' });
 }
 
 /* ---------------- API ---------------- */

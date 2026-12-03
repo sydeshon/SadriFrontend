@@ -4,6 +4,7 @@ import { TIME_SLOTS, DAYS_OF_WEEK } from '@/types';
 import type { Location, Reservation, User } from '@/types';
 import { StatusBadge } from '@/components/StatusBadge';
 import { ReservationModal } from '@/components/ReservationModal';
+import { formatShortDate, formatWeekRange } from '@/api';
 
 interface CalendarPageProps {
   locations: Location[];
@@ -25,11 +26,8 @@ export function CalendarPage({ locations, reservations, users, currentUser, onCr
   const selectedLocation = locations.find((l) => l.id === selectedLocationId) ?? locations[0] ?? null;
   const activeLocationId = selectedLocation?.id ?? '';
 
-  const weekLabel = weekOffset === 0
-    ? 'این هفته'
-    : weekOffset > 0
-      ? `${weekOffset} هفته بعد`
-      : `${Math.abs(weekOffset)} هفته قبل`;
+  // هفته بر اساس تاریخ واقعی نمایش داده می‌شود، نه «این هفته / دو هفته بعد»
+  const weekRange = formatWeekRange(weekOffset);
 
   const visibleReservations = useMemo(
     () => reservations.filter((r) => r.locationId === activeLocationId && r.weekOffset === weekOffset),
@@ -77,7 +75,7 @@ export function CalendarPage({ locations, reservations, users, currentUser, onCr
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
         <div>
           <h1 className="text-xl font-bold text-slate-800">تقویم رزرو هفتگی</h1>
-          <p className="text-sm text-slate-500 mt-1">{selectedLocation?.name} • {weekLabel}</p>
+          <p className="text-sm text-slate-500 mt-1">{selectedLocation?.name} • {weekRange}</p>
         </div>
         <button
           onClick={openModalGeneral}
@@ -150,7 +148,7 @@ export function CalendarPage({ locations, reservations, users, currentUser, onCr
         >
           <ChevronRight className="w-5 h-5" />
         </button>
-        <span className="text-sm font-semibold text-slate-700">{weekLabel}</span>
+        <span className="text-sm font-semibold text-slate-700">{weekRange}</span>
         <button
           onClick={() => setWeekOffset((w) => w + 1)}
           className="p-2 rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-50 transition-colors"
@@ -168,9 +166,15 @@ export function CalendarPage({ locations, reservations, users, currentUser, onCr
                 <th className="w-32 min-w-[120px] px-3 py-3 text-xs font-medium text-slate-400 text-center bg-slate-50/50">
                   ساعت / روز
                 </th>
-                {DAYS_OF_WEEK.map((day) => (
-                  <th key={day} className="px-2 py-3 text-sm font-semibold text-slate-700 text-center border-r border-slate-100 last:border-r-0">
-                    {day}
+                {DAYS_OF_WEEK.map((day, dayIndex) => (
+                  <th
+                    key={day}
+                    className="px-2 py-3 text-center border-r border-slate-100 last:border-r-0 align-middle"
+                  >
+                    <span className="block text-sm font-semibold text-slate-700">{day}</span>
+                    <span className="block text-[11px] font-normal text-slate-400 mt-0.5 whitespace-nowrap">
+                      {formatShortDate(dayIndex, weekOffset)}
+                    </span>
                   </th>
                 ))}
               </tr>

@@ -99,9 +99,7 @@ export function UserDashboard({ currentUser, reservations, onNavigateCalendar }:
                       <span className="text-sm text-slate-600">
                         {DAYS_OF_WEEK[r.day]} • {formatReservationDate(r.date)}
                       </span>
-                      <span className="text-xs text-slate-400 block">
-                        {r.weekOffset === 0 ? 'این هفته' : r.weekOffset > 0 ? `${r.weekOffset} هفته بعد` : `${Math.abs(r.weekOffset)} هفته قبل`}
-                      </span>
+
                     </td>
                     <td className="px-5 py-3.5">
                       <div className="flex items-center gap-1.5">
