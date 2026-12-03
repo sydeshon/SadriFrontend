@@ -163,7 +163,9 @@ export default function App() {
       return true;
     } catch (error) {
       if (apiErrorCode(error) === 'slot_taken') {
-        addToast('این بازه قبلاً رزرو شده است', 'error');
+        addToast('این بازه تأیید و رزرو شده است', 'error');
+      } else if (apiErrorCode(error) === 'already_requested') {
+        addToast('شما قبلاً برای این بازه درخواست ثبت کرده‌اید', 'error');
       } else {
         addToast('خطا در ثبت درخواست رزرو', 'error');
       }

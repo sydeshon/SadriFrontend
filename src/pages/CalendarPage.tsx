@@ -34,15 +34,24 @@ export function CalendarPage({ locations, reservations, users, currentUser, onCr
     [reservations, activeLocationId, weekOffset],
   );
 
-  const getSlotReservation = (day: number, timeSlot: string) =>
-    visibleReservations.find((r) => r.day === day && r.timeSlot === timeSlot);
+  const statusOrder = { confirmed: 0, pending: 1, rejected: 2 } as const;
+
+  /** همه‌ی درخواست‌های یک خانه: بازه‌ی تأیید نشده می‌تواند چند درخواست در انتظار داشته باشد */
+  const getSlotReservations = (day: number, timeSlot: string) =>
+    visibleReservations
+      .filter((r) => r.day === day && r.timeSlot === timeSlot)
+      .sort((a, b) => statusOrder[a.status] - statusOrder[b.status]);
+
+  const isSlotLocked = (day: number, timeSlot: string) =>
+    getSlotReservations(day, timeSlot).some((r) => r.status === 'confirmed');
 
   const pendingCount = visibleReservations.filter((r) => r.status === 'pending').length;
   const confirmedCount = visibleReservations.filter((r) => r.status === 'confirmed').length;
 
   const openModalForSlot = (day: number, timeSlot: string) => {
-    if (getSlotReservation(day, timeSlot)) {
-      onToast('این بازه قبلاً رزرو شده است', 'info');
+    // فقط بازه‌ی تأییدشده قفل است؛ «در انتظار تأیید» مانع ثبت درخواست دیگران نیست
+    if (isSlotLocked(day, timeSlot)) {
+      onToast('این بازه تأیید و رزرو شده است', 'info');
       return;
     }
     setPreselectedDay(day);
@@ -186,37 +195,14 @@ export function CalendarPage({ locations, reservations, users, currentUser, onCr
                     {timeSlot}
                   </td>
                   {DAYS_OF_WEEK.map((_, dayIndex) => {
-                    const reservation = getSlotReservation(dayIndex, timeSlot);
-                    const isPending = reservation?.status === 'pending';
-                    const isConfirmed = reservation?.status === 'confirmed';
+                    const slotReservations = getSlotReservations(dayIndex, timeSlot);
+                    const locked = slotReservations.some((r) => r.status === 'confirmed');
+                    const shown = slotReservations.slice(0, 2);
+                    const hiddenCount = slotReservations.length - shown.length;
 
-                    return (
-                      <td key={dayIndex} className="p-1.5 border-r border-slate-100 last:border-r-0 align-top">
-                        {reservation ? (
-                          <div
-                            className={`rounded-lg p-2.5 text-right transition-all h-full min-h-[80px] ${
-                              isPending ? 'bg-amber-50 border border-amber-200' :
-                              isConfirmed ? 'bg-green-50 border border-green-200' :
-                              'bg-red-50 border border-red-200'
-                            }`}
-                          >
-                            <div className="flex items-center gap-1.5 mb-1.5">
-                              <span
-                                className="w-5 h-5 rounded-full flex items-center justify-center text-white text-[10px] font-bold shrink-0"
-                                style={{ backgroundColor: reservation.userColor }}
-                              >
-                                {reservation.userName.charAt(0)}
-                              </span>
-                              <span className="text-xs font-medium text-slate-700 truncate">{reservation.userName}</span>
-                            </div>
-                            {reservation.note && (
-                              <p className="text-[11px] text-slate-500 line-clamp-2 leading-relaxed">{reservation.note}</p>
-                            )}
-                            <div className="mt-1.5">
-                              <StatusBadge status={reservation.status} showIcon={false} />
-                            </div>
-                          </div>
-                        ) : (
+                    if (slotReservations.length === 0) {
+                      return (
+                        <td key={dayIndex} className="p-1.5 border-r border-slate-100 last:border-r-0 align-top">
                           <button
                             onClick={() => openModalForSlot(dayIndex, timeSlot)}
                             className="w-full rounded-lg p-2.5 min-h-[80px] flex flex-col items-center justify-center gap-1 text-slate-300 hover:bg-primary-50 hover:text-primary-400 border border-dashed border-slate-200 hover:border-primary-300 transition-all group"
@@ -224,7 +210,56 @@ export function CalendarPage({ locations, reservations, users, currentUser, onCr
                             <Plus className="w-4 h-4 opacity-0 group-hover:opacity-100 transition-opacity" />
                             <span className="text-[11px] opacity-0 group-hover:opacity-100 transition-opacity">رزرو</span>
                           </button>
-                        )}
+                        </td>
+                      );
+                    }
+
+                    return (
+                      <td key={dayIndex} className="p-1.5 border-r border-slate-100 last:border-r-0 align-top">
+                        <div className="flex flex-col gap-1.5">
+                          {shown.map((reservation) => (
+                            <div
+                              key={reservation.id}
+                              title={`${reservation.userName}: ${reservation.note || 'بدون توضیحات'}`}
+                              className={`rounded-lg p-2 text-right ${
+                                reservation.status === 'pending' ? 'bg-amber-50 border border-amber-200' :
+                                reservation.status === 'confirmed' ? 'bg-green-50 border border-green-200' :
+                                'bg-red-50 border border-red-200'
+                              }`}
+                            >
+                              <div className="flex items-center gap-1.5 mb-1">
+                                <span
+                                  className="w-5 h-5 rounded-full flex items-center justify-center text-white text-[10px] font-bold shrink-0"
+                                  style={{ backgroundColor: reservation.userColor }}
+                                >
+                                  {reservation.userName.charAt(0)}
+                                </span>
+                                <span className="text-xs font-medium text-slate-700 truncate">{reservation.userName}</span>
+                              </div>
+                              {reservation.note && (
+                                <p className="text-[11px] text-slate-500 line-clamp-1 leading-relaxed">{reservation.note}</p>
+                              )}
+                              <div className="mt-1">
+                                <StatusBadge status={reservation.status} showIcon={false} />
+                              </div>
+                            </div>
+                          ))}
+
+                          {hiddenCount > 0 && (
+                            <p className="text-[11px] text-slate-400 text-center">
+                              +{hiddenCount} درخواست دیگر
+                            </p>
+                          )}
+
+                          {!locked && (
+                            <button
+                              onClick={() => openModalForSlot(dayIndex, timeSlot)}
+                              className="rounded-lg px-2 py-1.5 text-[11px] font-medium text-primary-600 hover:bg-primary-50 border border-dashed border-primary-200 transition-colors"
+                            >
+                              + ثبت درخواست این بازه
+                            </button>
+                          )}
+                        </div>
                       </td>
                     );
                   })}
